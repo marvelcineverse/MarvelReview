@@ -107,6 +107,8 @@ export async function loadPersonalRankingRows(userId) {
       const episodeAverage = episodeScores.length
         ? episodeScores.reduce((sum, score) => sum + score, 0) / episodeScores.length
         : null;
+      const hasCompleteEpisodeCoverage = seasonEpisodes.length > 0
+        && episodeScores.length === seasonEpisodes.length;
 
       const seasonUserRow = seasonUserRowBySeasonId.get(season.id);
       const manual = seasonUserRow?.manual_score === null || seasonUserRow?.manual_score === undefined
@@ -115,7 +117,7 @@ export async function loadPersonalRankingRows(userId) {
       const adjustment = Number(seasonUserRow?.adjustment || 0);
       const effective = manual !== null
         ? clamp(manual, 0, 10)
-        : (Number.isFinite(episodeAverage) ? clamp(episodeAverage + adjustment, 0, 10) : null);
+        : (hasCompleteEpisodeCoverage && Number.isFinite(episodeAverage) ? clamp(episodeAverage + adjustment, 0, 10) : null);
 
       if (Number.isFinite(effective)) {
         seasonScores.push(effective);
