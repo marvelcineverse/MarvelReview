@@ -734,6 +734,8 @@ function bindMyFilters() {
   });
 }
 
+let activateRankingTab = null;
+
 function bindRankingTabs() {
   const tabButtons = Array.from(document.querySelectorAll("[data-tab-target]"));
   const panels = Array.from(document.querySelectorAll("[data-tab-panel]"));
@@ -750,6 +752,7 @@ function bindRankingTabs() {
       panel.classList.toggle("is-active", panel.dataset.tabPanel === target);
     });
   };
+  activateRankingTab = activate;
 
   tabButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -767,10 +770,25 @@ function bindRankingTabs() {
   activate(defaultTab);
 }
 
+function applyRankingTabAuthVisibility(isLoggedIn) {
+  const restrictedButtons = document.querySelectorAll('[data-tab-target="mine"], [data-tab-target="users"]');
+  restrictedButtons.forEach((button) => {
+    button.style.display = isLoggedIn ? "" : "none";
+  });
+
+  if (!isLoggedIn) {
+    const activeButton = document.querySelector("[data-tab-target].is-active");
+    if (activeButton && activeButton.dataset.tabTarget !== "general") {
+      activateRankingTab?.("general");
+    }
+  }
+}
+
 async function loadRanking() {
   try {
     const session = await getSession();
     state.currentUserId = session?.user?.id || null;
+    applyRankingTabAuthVisibility(Boolean(state.currentUserId));
 
     const [
       films,
