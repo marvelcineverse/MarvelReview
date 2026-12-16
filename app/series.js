@@ -4,6 +4,7 @@ import {
   buildDenseRankLabels,
   buildReviewAuthorMarkup,
   buildSpoilerCheckboxMarkup,
+  buildSuspendedReviewNoticeMarkup,
   escapeHTML,
   formatDate,
   formatScore,
@@ -13,10 +14,13 @@ import {
   getSeriesIdFromURL,
   isQuarterStep,
   isReleasedOnOrBeforeToday,
+  isReviewSuspended,
   isSpoilerCurrentlyBlurred,
   renderReviewParagraph,
   resolveReviewEditTarget,
-  setMessage
+  REVIEW_SUSPENSION_COLUMNS,
+  setMessage,
+  splitSuspendedRows
 } from "./utils.js";
 import { getCurrentProfile, getSession, requireAuth } from "./auth.js";
 
@@ -32,6 +36,7 @@ const DEFAULT_SERIES_LIST_FILTERS = Object.freeze({
 
 const state = {
   currentUserId: null,
+  mySuspendedSeriesReview: null,
   currentProfile: null,
   isAdmin: false,
   adminTargetUserId: null,
@@ -1046,6 +1051,7 @@ function buildSeriesSocialActivityRows() {
   const rows = [];
 
   for (const rating of state.episodeRatings) {
+    if (isReviewSuspended(rating)) continue;
     if (!Number.isFinite(Number(rating.score)) && !String(rating.review || "").trim()) continue;
     const episode = episodesById.get(rating.episode_id);
     if (!episode) continue;
@@ -1073,6 +1079,7 @@ function buildSeriesSocialActivityRows() {
 
     for (const userId of allUserIds) {
       const seasonRow = seasonContext.seasonRowsByUser.get(userId);
+      if (isReviewSuspended(seasonRow)) continue;
       const resolved = resolveSeasonUserScoreFromContext(seasonContext, userId);
       const hasManual = Number.isFinite(Number(seasonRow?.manual_score));
       const hasAdjustment = Number(seasonRow?.adjustment || 0) !== 0;
@@ -1191,7 +1198,7 @@ function renderSeriesSocialActivity(mediaByUserId = new Map()) {
       const adjustmentPart = row.type === "season" && row.adjustment !== 0
         ? ` | Ajustement ${row.adjustment > 0 ? "+" : ""}${formatScore(row.adjustment, 2, 2)}`
         : "";
-      const editTarget = state.isAdmin && String(row.review || "").trim()
+      const editTarget = state.isAdmin
         ? resolveReviewEditTarget(row.type, row.id)
         : null;
       const editButton = editTarget
@@ -1226,6 +1233,42 @@ function renderSeriesSocialActivity(mediaByUserId = new Map()) {
   );
 }
 
+// Les avis suspendus ne sont renvoyés qu'à leur auteur : on lui explique pourquoi.
+function renderOwnSuspensionNotices(activeUserId) {
+  const noticeEl = document.querySelector("#series-suspension-notice");
+  if (!noticeEl) return;
+  if (!activeUserId || activeUserId !== state.currentUserId) {
+    noticeEl.innerHTML = "";
+    return;
+  }
+
+  const seasonsById = new Map(state.seasons.map((season) => [season.id, season]));
+  const episodesById = new Map(state.episodes.map((episode) => [episode.id, episode]));
+  const notices = [];
+
+  if (state.mySuspendedSeriesReview) {
+    notices.push(buildSuspendedReviewNoticeMarkup(state.mySuspendedSeriesReview, {
+      contentLabel: state.series?.title || "cette série"
+    }));
+  }
+  for (const row of state.seasonUserRatings) {
+    if (row.user_id !== activeUserId || !isReviewSuspended(row)) continue;
+    const season = seasonsById.get(row.season_id);
+    notices.push(buildSuspendedReviewNoticeMarkup(row, { contentLabel: season?.name || "une saison" }));
+  }
+  for (const rating of state.episodeRatings) {
+    if (rating.user_id !== activeUserId || !isReviewSuspended(rating)) continue;
+    const episode = episodesById.get(rating.episode_id);
+    const season = episode ? seasonsById.get(episode.season_id) : null;
+    const label = episode
+      ? `${season?.season_number ? `S${season.season_number}` : ""}E${episode.episode_number} – ${episode.title || ""}`
+      : "un épisode";
+    notices.push(buildSuspendedReviewNoticeMarkup(rating, { contentLabel: label }));
+  }
+
+  noticeEl.innerHTML = notices.join("");
+}
+
 function fillCurrentUserSeriesReview() {
   const textarea = document.querySelector("#series-review");
   const spoilerInput = document.querySelector("#series-review-has-spoiler");
@@ -1240,7 +1283,11 @@ function fillCurrentUserSeriesReview() {
     return;
   }
 
-  const myReview = state.seriesReviews.find((row) => row.user_id === activeUserId);
+  renderOwnSuspensionNotices(activeUserId);
+  const mySuspendedReview = state.mySuspendedSeriesReview?.user_id === activeUserId
+    ? state.mySuspendedSeriesReview
+    : null;
+  const myReview = mySuspendedReview || state.seriesReviews.find((row) => row.user_id === activeUserId);
   textarea.value = myReview?.review || "";
   if (spoilerInput) spoilerInput.checked = Boolean(myReview?.has_spoiler);
   deleteBtn.style.display = myReview ? "inline-flex" : "none";
@@ -1697,7 +1744,7 @@ async function loadRatingsData() {
     episodeIds.length
       ? fetchAllRowsByIn(
         "episode_ratings",
-        "id, episode_id, user_id, score, review, has_spoiler, created_at, profiles(username, avatar_url)",
+        `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
         "episode_id",
         episodeIds
       )
@@ -1705,7 +1752,7 @@ async function loadRatingsData() {
     seasonIds.length
       ? fetchAllRowsByIn(
         "season_user_ratings",
-        "id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, profiles(username, avatar_url)",
+        `id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
         "season_id",
         seasonIds
       )
@@ -1713,7 +1760,7 @@ async function loadRatingsData() {
     state.series?.id
       ? fetchAllRowsByEq(
         "series_reviews",
-        "id, series_id, user_id, review, has_spoiler, created_at, profiles(username, avatar_url)",
+        `id, series_id, user_id, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
         "series_id",
         state.series.id,
         "created_at",
@@ -1724,7 +1771,10 @@ async function loadRatingsData() {
 
   state.episodeRatings = episodeRatings || [];
   state.seasonUserRatings = seasonUserRatings || [];
-  state.seriesReviews = seriesReviews || [];
+  // Un avis suspendu n'est renvoyé qu'à son auteur : on le retire de la liste publique.
+  const { visible: visibleSeriesReviews, suspended: suspendedSeriesReviews } = splitSuspendedRows(seriesReviews);
+  state.seriesReviews = visibleSeriesReviews;
+  state.mySuspendedSeriesReview = suspendedSeriesReviews.find((row) => row.user_id === state.currentUserId) || null;
   syncEpisodeMiniReviewUiState();
 }
 

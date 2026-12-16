@@ -1957,6 +1957,81 @@ a.review-author {
   display: none;
 }
 
+.admin-review-edit-dialog {
+  text-align: left;
+}
+
+.admin-review-suspend-block {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-soft);
+}
+
+.admin-review-suspend-block h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.admin-review-suspend-block textarea {
+  min-height: 80px;
+}
+
+.admin-suspended-review-text {
+  max-width: 320px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rating-respect-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0 0 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--status-border);
+  border-radius: var(--radius-sm);
+  background: var(--status-bg);
+  color: var(--status-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.rating-respect-notice > i {
+  margin-top: 0.2rem;
+}
+
+.review-suspended-notice {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.review-suspended-notice p {
+  margin: 0;
+}
+
+.review-suspended-title {
+  font-weight: 700;
+}
+
+.review-suspended-note {
+  overflow-wrap: anywhere;
+}
+
+.review-suspended-hint {
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
 .spoiler-checkbox-label {
   display: inline-flex;
   align-items: center;

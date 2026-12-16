@@ -608,7 +608,7 @@ function renderLatestActivity(allRows, mediaByUserId) {
           <small class="social-inline-date">${formatDate(row.activity_at)}</small>
         </div>
       `;
-      const editTarget = state.isAdmin && reviewPreview.full
+      const editTarget = state.isAdmin
         ? resolveReviewEditTarget(row.type, row.id)
         : null;
       const editButton = editTarget

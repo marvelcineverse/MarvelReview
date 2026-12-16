@@ -2,6 +2,7 @@ import { supabase } from "../supabaseClient.js";
 import {
   buildAdminReviewEditButtonMarkup,
   buildReviewAuthorMarkup,
+  buildSuspendedReviewNoticeMarkup,
   escapeHTML,
   formatDate,
   formatScore,
@@ -9,7 +10,9 @@ import {
   isQuarterStep,
   isReleasedOnOrBeforeToday,
   renderReviewParagraph,
-  setMessage
+  REVIEW_SUSPENSION_COLUMNS,
+  setMessage,
+  splitSuspendedRows
 } from "./utils.js";
 import { getCurrentProfile, getSession, requireAuth } from "./auth.js";
 
@@ -19,7 +22,8 @@ const state = {
   episode: null,
   season: null,
   series: null,
-  ratings: []
+  ratings: [],
+  mySuspendedRating: null
 };
 const SUPABASE_PAGE_SIZE = 1000;
 const IN_FILTER_CHUNK_SIZE = 200;
@@ -162,7 +166,7 @@ function renderRatings(mediaByUserId = new Map()) {
     .map((rating) => {
       const mediaNames = mediaByUserId.get(rating.user_id) || [];
       const mediaLabel = mediaNames.join(", ");
-      const canAdminEdit = state.isAdmin && String(rating.review || "").trim();
+      const canAdminEdit = state.isAdmin;
       const editButton = canAdminEdit
         ? buildAdminReviewEditButtonMarkup("episode_ratings", rating.id, {
           authorLabel: rating.profiles?.username || "Utilisateur",
@@ -195,7 +199,11 @@ function fillCurrentUserRating() {
   const deleteBtn = document.querySelector("#delete-episode-rating-button");
   if (!scoreInput || !reviewInput || !deleteBtn) return;
 
-  const row = state.ratings.find((rating) => rating.user_id === state.currentUserId);
+  const row = state.mySuspendedRating
+    || state.ratings.find((rating) => rating.user_id === state.currentUserId);
+
+  const noticeEl = document.querySelector("#episode-suspension-notice");
+  if (noticeEl) noticeEl.innerHTML = buildSuspendedReviewNoticeMarkup(state.mySuspendedRating);
 
   scoreInput.value = row ? String(row.score) : "";
   reviewInput.value = row?.review || "";
@@ -235,7 +243,7 @@ async function loadEpisodePage() {
     fetchPagedRows((from, to) =>
       supabase
         .from("episode_ratings")
-        .select("id, episode_id, user_id, score, review, has_spoiler, created_at, profiles(username, avatar_url)")
+        .select(`id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
         .eq("episode_id", episode.id)
         .order("created_at", { ascending: false })
         .range(from, to)
@@ -254,7 +262,10 @@ async function loadEpisodePage() {
   state.episode = episode;
   state.season = season;
   state.series = series;
-  state.ratings = ratingsRaw || [];
+  // Un avis suspendu n'est renvoyé qu'à son auteur : exclu de la moyenne et de la liste publique.
+  const { visible: visibleRatings, suspended: suspendedRatings } = splitSuspendedRows(ratingsRaw);
+  state.ratings = visibleRatings;
+  state.mySuspendedRating = suspendedRatings.find((row) => row.user_id === state.currentUserId) || null;
 
   applyEpisodeAuthVisibility();
   renderEpisodeDetails();
@@ -329,7 +340,8 @@ document.querySelector("#episode-rating-form")?.addEventListener("submit", async
 });
 
 document.querySelector("#delete-episode-rating-button")?.addEventListener("click", async () => {
-  const existingReview = state.ratings.find((rating) => rating.user_id === state.currentUserId)?.review;
+  const existingReview = (state.mySuspendedRating
+    || state.ratings.find((rating) => rating.user_id === state.currentUserId))?.review;
   if (String(existingReview || "").trim()) {
     const confirmed = window.confirm(
       "Supprimer ta note supprimera aussi la critique que tu as écrite pour cet épisode. Continuer ?"

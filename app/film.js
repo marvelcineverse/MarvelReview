@@ -2,6 +2,9 @@
 import {
   buildAdminReviewEditButtonMarkup,
   buildReviewAuthorMarkup,
+  buildSuspendedReviewNoticeMarkup,
+  REVIEW_SUSPENSION_COLUMNS,
+  splitSuspendedRows,
   escapeHTML,
   formatDate,
   formatScore,
@@ -182,7 +185,7 @@ function renderRatings(ratings, mediaByUserId) {
       const profile = rating.profiles || {};
       const mediaNames = mediaByUserId.get(rating.user_id) || [];
       const mediaLabel = mediaNames.join(", ");
-      const canAdminEdit = Boolean(currentProfile?.is_admin) && String(rating.review || "").trim();
+      const canAdminEdit = Boolean(currentProfile?.is_admin);
       const editButton = canAdminEdit
         ? buildAdminReviewEditButtonMarkup("ratings", rating.id, {
           authorLabel: profile.username || "Utilisateur",
@@ -236,7 +239,7 @@ async function loadMembershipMapForUsers(userIds) {
 async function fillExistingUserRating(filmId, userId, scoreInputId, reviewInputId) {
   const { data, error } = await supabase
     .from("ratings")
-    .select("score, review, has_spoiler")
+    .select(`score, review, has_spoiler, ${REVIEW_SUSPENSION_COLUMNS}`)
     .eq("film_id", filmId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -249,6 +252,10 @@ async function fillExistingUserRating(filmId, userId, scoreInputId, reviewInputI
   const deleteButton = scoreInputId === "score"
     ? document.querySelector("#delete-rating-button")
     : null;
+  const noticeEl = scoreInputId === "score"
+    ? document.querySelector("#rating-suspension-notice")
+    : null;
+  if (noticeEl) noticeEl.innerHTML = buildSuspendedReviewNoticeMarkup(data);
 
   if (!data) {
     scoreInput.value = "";
@@ -315,14 +322,16 @@ async function loadFilmPage() {
     applyFilmAuthVisibility(Boolean(session));
     currentProfile = session ? await getCurrentProfile() : null;
 
-    const ratings = await fetchPagedRows((from, to) =>
+    const allRatings = await fetchPagedRows((from, to) =>
       supabase
         .from("ratings")
-        .select("id, user_id, score, review, has_spoiler, created_at, profiles(username, avatar_url)")
+        .select(`id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
         .eq("film_id", filmId)
         .order("created_at", { ascending: false })
         .range(from, to)
     );
+    // Un avis suspendu n'est renvoyé qu'à son auteur : on l'exclut de la moyenne et de la liste publique.
+    const { visible: ratings } = splitSuspendedRows(allRatings);
 
     const userIds = [...new Set((ratings || []).map((row) => row.user_id))];
     const mediaByUserId = await loadMembershipMapForUsers(userIds);

@@ -332,6 +332,34 @@
           </div>
           <p id="admin-users-message" class="message" aria-live="polite"></p>
         </section>
+
+        <section id="suspended-reviews-root" class="card admin-users-card" data-admin-section="true">
+          <h2>Avis suspendus</h2>
+          <p>
+            Pour suspendre un avis, clique sur le bouton <i class="fa-solid fa-pen" aria-hidden="true"></i> d'une critique
+            (page du film, de l'&eacute;pisode, de la saison, de la s&eacute;rie ou fil d'activit&eacute;) et renseigne un commentaire.
+          </p>
+          <p class="film-meta">
+            Un avis suspendu (note + critique) n'est plus visible que par son auteur, qui voit ton commentaire. Il ne compte plus dans les moyennes publiques.
+          </p>
+          <div class="table-wrapper">
+            <table class="ranking-table">
+              <thead>
+                <tr>
+                  <th>Auteur</th>
+                  <th>Contenu</th>
+                  <th>Note</th>
+                  <th>Critique</th>
+                  <th>Commentaire de mod&eacute;ration</th>
+                  <th>Suspendu le</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-suspended-reviews-body"></tbody>
+            </table>
+          </div>
+          <p id="admin-suspended-reviews-message" class="message" aria-live="polite"></p>
+        </section>
       </section>
     </main>
 

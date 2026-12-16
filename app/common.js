@@ -526,7 +526,7 @@ function ensureAdminReviewEditRoot() {
         aria-modal="true"
         aria-labelledby="admin-review-edit-title"
       >
-        <h2 id="admin-review-edit-title">Modifier la critique (admin)</h2>
+        <h2 id="admin-review-edit-title">Mod&eacute;rer l'avis (admin)</h2>
         <p id="admin-review-edit-meta" class="film-meta"></p>
         <form id="admin-review-edit-form" class="form">
           <label>
@@ -544,6 +544,19 @@ function ensureAdminReviewEditRoot() {
           </div>
           <p id="admin-review-edit-message" class="message" aria-live="polite"></p>
         </form>
+        <section class="admin-review-suspend-block" aria-labelledby="admin-review-suspend-title">
+          <h3 id="admin-review-suspend-title">Suspendre cet avis</h3>
+          <p class="film-meta">La note et la critique ne seront plus visibles par les autres utilisateurs et ne compteront plus dans les moyennes. L'auteur verra ton commentaire. Tu pourras lever la suspension depuis l'administration.</p>
+          <label>
+            Commentaire de mod&eacute;ration (visible par l'auteur)
+            <textarea id="admin-review-suspend-note" maxlength="1000" placeholder="Ex. : critique insultante envers un autre membre, note arbitraire sans lien avec l'&oelig;uvre&hellip;"></textarea>
+          </label>
+          <div class="inline-actions">
+            <button type="button" id="admin-review-suspend-button" class="ghost-button ghost-button-danger">
+              <i class="fa-solid fa-ban" aria-hidden="true"></i> Suspendre l'avis
+            </button>
+          </div>
+        </section>
       </section>
     </div>
   `;
@@ -586,6 +599,8 @@ async function handleAdminReviewEditTrigger(button) {
   setAdminReviewEditMessage("");
   textarea.value = "";
   spoilerInput.checked = false;
+  const suspendNoteInput = root.querySelector("#admin-review-suspend-note");
+  if (suspendNoteInput) suspendNoteInput.value = "";
   const label = ADMIN_REVIEW_EDIT_TABLE_LABELS[table] || "critique";
   const authorLabel = button.dataset.reviewAuthor || "";
   const contentLabel = button.dataset.reviewContent || "";
@@ -636,6 +651,35 @@ async function saveAdminReviewEdit() {
 
   if (error) {
     setAdminReviewEditMessage(error.message || "Impossible d'enregistrer.", true);
+    return;
+  }
+
+  window.location.reload();
+}
+
+async function suspendAdminReview() {
+  if (!adminReviewEditContext) return;
+  const { table, id } = adminReviewEditContext;
+  const note = document.querySelector("#admin-review-suspend-note")?.value.trim() || "";
+
+  if (!note) {
+    setAdminReviewEditMessage("Indique un commentaire expliquant la suspension (il sera visible par l'auteur).", true);
+    document.querySelector("#admin-review-suspend-note")?.focus();
+    return;
+  }
+
+  const confirmed = window.confirm("Suspendre cet avis ? Il sera masqué pour tous les autres utilisateurs.");
+  if (!confirmed) return;
+
+  const { error } = await supabase.rpc("admin_set_review_suspension", {
+    p_table: table,
+    p_review_id: id,
+    p_suspended: true,
+    p_note: note
+  });
+
+  if (error) {
+    setAdminReviewEditMessage(error.message || "Suspension impossible.", true);
     return;
   }
 
@@ -703,6 +747,13 @@ function initAdminReviewEdit() {
 
     if (event.target.closest("#admin-review-edit-delete-button")) {
       deleteAdminReviewEdit().catch((error) => {
+        setAdminReviewEditMessage(error.message || "Erreur.", true);
+      });
+      return;
+    }
+
+    if (event.target.closest("#admin-review-suspend-button")) {
+      suspendAdminReview().catch((error) => {
         setAdminReviewEditMessage(error.message || "Erreur.", true);
       });
     }

@@ -334,6 +334,34 @@ export function renderReviewParagraph(
   `;
 }
 
+export function isReviewSuspended(row) {
+  return Boolean(row?.suspended_at);
+}
+
+export function splitSuspendedRows(rows) {
+  const visible = [];
+  const suspended = [];
+  for (const row of rows || []) {
+    (isReviewSuspended(row) ? suspended : visible).push(row);
+  }
+  return { visible, suspended };
+}
+
+export function buildSuspendedReviewNoticeMarkup(row, { contentLabel = "" } = {}) {
+  if (!isReviewSuspended(row)) return "";
+  const note = String(row?.suspension_note || "").trim();
+  const target = contentLabel ? ` sur <strong>${escapeHTML(contentLabel)}</strong>` : "";
+  return `
+    <div class="review-suspended-notice" role="status">
+      <p class="review-suspended-title"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Ton avis${target} a &eacute;t&eacute; suspendu par la mod&eacute;ration</p>
+      ${note ? `<p class="review-suspended-note"><strong>Motif :</strong> ${escapeHTML(note).replace(/\n/g, "<br>")}</p>` : ""}
+      <p class="review-suspended-hint">Ta note et ta critique ne sont plus visibles par les autres utilisateurs et ne comptent plus dans les moyennes. Tu peux les modifier ; un administrateur pourra ensuite lever la suspension.</p>
+    </div>
+  `;
+}
+
+export const REVIEW_SUSPENSION_COLUMNS = "suspended_at, suspension_note";
+
 export function buildSpoilerCheckboxMarkup(id, { checked = false, extraAttrs = "" } = {}) {
   return `
     <label class="spoiler-checkbox-label" for="${id}">
@@ -371,7 +399,8 @@ export function buildAdminReviewEditButtonMarkup(table, rowId, { authorLabel = "
       data-review-id="${escapeHTML(rowId)}"
       data-review-author="${escapeHTML(authorLabel)}"
       data-review-content="${escapeHTML(contentLabel)}"
-      aria-label="Modifier cette critique (admin)"
+      aria-label="Modérer cet avis (admin)"
+      title="Modérer cet avis (admin)"
     >
       <i class="fa-solid fa-pen" aria-hidden="true"></i>
     </button>

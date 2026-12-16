@@ -105,6 +105,9 @@ create table if not exists public.ratings (
 );
 
 alter table public.ratings add column if not exists has_spoiler boolean not null default false;
+alter table public.ratings add column if not exists suspended_at timestamptz;
+alter table public.ratings add column if not exists suspension_note text;
+alter table public.ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
 
 alter table public.ratings
   alter column score type numeric(4,2) using score::numeric;
@@ -600,10 +603,15 @@ for delete
 using (public.is_admin(auth.uid()));
 
 drop policy if exists "ratings_public_read" on public.ratings;
+-- Un avis suspendu par la moderation n'est plus visible que par son auteur
+-- (les admins le consultent via admin_list_suspended_reviews).
 create policy "ratings_public_read"
 on public.ratings
 for select
-using (public.is_profile_active(user_id));
+using (
+  public.is_profile_active(user_id)
+  and (suspended_at is null or auth.uid() = user_id)
+);
 
 drop policy if exists "ratings_insert_own_or_admin" on public.ratings;
 create policy "ratings_insert_own_or_admin"
@@ -813,6 +821,9 @@ create table if not exists public.episode_ratings (
 );
 
 alter table public.episode_ratings add column if not exists has_spoiler boolean not null default false;
+alter table public.episode_ratings add column if not exists suspended_at timestamptz;
+alter table public.episode_ratings add column if not exists suspension_note text;
+alter table public.episode_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
 
 alter table public.episode_ratings
   alter column score type numeric(4,2) using score::numeric;
@@ -835,6 +846,9 @@ create table if not exists public.season_user_ratings (
 
 alter table public.season_user_ratings
   alter column manual_score type numeric(4,2) using manual_score::numeric;
+alter table public.season_user_ratings add column if not exists suspended_at timestamptz;
+alter table public.season_user_ratings add column if not exists suspension_note text;
+alter table public.season_user_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
 alter table public.season_user_ratings
   alter column adjustment type numeric(4,2) using adjustment::numeric;
 
@@ -954,10 +968,15 @@ for delete
 using (public.is_admin(auth.uid()));
 
 drop policy if exists "episode_ratings_public_read" on public.episode_ratings;
+-- Un avis suspendu par la moderation n'est plus visible que par son auteur
+-- (les admins le consultent via admin_list_suspended_reviews).
 create policy "episode_ratings_public_read"
 on public.episode_ratings
 for select
-using (public.is_profile_active(user_id));
+using (
+  public.is_profile_active(user_id)
+  and (suspended_at is null or auth.uid() = user_id)
+);
 
 drop policy if exists "episode_ratings_insert_own_or_admin" on public.episode_ratings;
 create policy "episode_ratings_insert_own_or_admin"
@@ -982,10 +1001,15 @@ for delete
 using ((auth.uid() = user_id or public.is_admin(auth.uid())) and public.is_profile_active(user_id));
 
 drop policy if exists "season_user_ratings_public_read" on public.season_user_ratings;
+-- Un avis suspendu par la moderation n'est plus visible que par son auteur
+-- (les admins le consultent via admin_list_suspended_reviews).
 create policy "season_user_ratings_public_read"
 on public.season_user_ratings
 for select
-using (public.is_profile_active(user_id));
+using (
+  public.is_profile_active(user_id)
+  and (suspended_at is null or auth.uid() = user_id)
+);
 
 drop policy if exists "season_user_ratings_insert_own_or_admin" on public.season_user_ratings;
 create policy "season_user_ratings_insert_own_or_admin"
@@ -1147,6 +1171,9 @@ create table if not exists public.series_reviews (
 );
 
 alter table public.series_reviews add column if not exists has_spoiler boolean not null default false;
+alter table public.series_reviews add column if not exists suspended_at timestamptz;
+alter table public.series_reviews add column if not exists suspension_note text;
+alter table public.series_reviews add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
 
 drop trigger if exists trg_series_reviews_updated_at on public.series_reviews;
 create trigger trg_series_reviews_updated_at
@@ -1157,10 +1184,15 @@ execute function public.set_updated_at();
 alter table public.series_reviews enable row level security;
 
 drop policy if exists "series_reviews_public_read" on public.series_reviews;
+-- Un avis suspendu par la moderation n'est plus visible que par son auteur
+-- (les admins le consultent via admin_list_suspended_reviews).
 create policy "series_reviews_public_read"
 on public.series_reviews
 for select
-using (public.is_profile_active(user_id));
+using (
+  public.is_profile_active(user_id)
+  and (suspended_at is null or auth.uid() = user_id)
+);
 
 drop policy if exists "series_reviews_insert_own_or_admin" on public.series_reviews;
 create policy "series_reviews_insert_own_or_admin"
@@ -1186,6 +1218,222 @@ using ((auth.uid() = user_id or public.is_admin(auth.uid())) and public.is_profi
 
 -- Public read-only API (RPC) for external display use-cases
 drop function if exists public.api_film_summary(text);
+
+-- =========================================================
+-- Moderation des avis (suspension par un admin avec commentaire)
+-- =========================================================
+
+-- Empeche un non-admin de modifier les champs de suspension, et evite qu'une
+-- simple (de)suspension ne remonte l'avis dans l'activite recente (updated_at).
+-- Le nom "zz" garantit que ce trigger passe apres celui de updated_at.
+create or replace function public.protect_review_moderation_fields()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    if tg_op = 'INSERT' then
+      new.suspended_at := null;
+      new.suspension_note := null;
+      new.suspended_by := null;
+    else
+      new.suspended_at := old.suspended_at;
+      new.suspension_note := old.suspension_note;
+      new.suspended_by := old.suspended_by;
+    end if;
+  end if;
+
+  if tg_op = 'UPDATE'
+    and (to_jsonb(new) - array['suspended_at', 'suspension_note', 'suspended_by', 'updated_at'])
+      = (to_jsonb(old) - array['suspended_at', 'suspension_note', 'suspended_by', 'updated_at'])
+  then
+    new.updated_at := old.updated_at;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_ratings_zz_review_moderation on public.ratings;
+create trigger trg_ratings_zz_review_moderation
+before insert or update on public.ratings
+for each row
+execute function public.protect_review_moderation_fields();
+
+drop trigger if exists trg_episode_ratings_zz_review_moderation on public.episode_ratings;
+create trigger trg_episode_ratings_zz_review_moderation
+before insert or update on public.episode_ratings
+for each row
+execute function public.protect_review_moderation_fields();
+
+drop trigger if exists trg_season_user_ratings_zz_review_moderation on public.season_user_ratings;
+create trigger trg_season_user_ratings_zz_review_moderation
+before insert or update on public.season_user_ratings
+for each row
+execute function public.protect_review_moderation_fields();
+
+drop trigger if exists trg_series_reviews_zz_review_moderation on public.series_reviews;
+create trigger trg_series_reviews_zz_review_moderation
+before insert or update on public.series_reviews
+for each row
+execute function public.protect_review_moderation_fields();
+
+create or replace function public.admin_set_review_suspension(
+  p_table text,
+  p_review_id uuid,
+  p_suspended boolean,
+  p_note text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_count integer;
+begin
+  if auth.uid() is null or not public.is_admin(auth.uid()) then
+    raise exception 'Admin rights required';
+  end if;
+
+  if p_table not in ('ratings', 'episode_ratings', 'season_user_ratings', 'series_reviews') then
+    raise exception 'Type d''avis invalide';
+  end if;
+
+  if coalesce(p_suspended, false) and v_note is null then
+    raise exception 'Un commentaire est obligatoire pour suspendre un avis.';
+  end if;
+
+  execute format(
+    'update public.%I
+       set suspended_at = case when $1 then timezone(''utc'', now()) else null end,
+           suspension_note = case when $1 then $2 else null end,
+           suspended_by = case when $1 then $3 else null end
+     where id = $4',
+    p_table
+  )
+  using coalesce(p_suspended, false), v_note, auth.uid(), p_review_id;
+
+  get diagnostics v_count = row_count;
+  if v_count = 0 then
+    raise exception 'Avis introuvable.';
+  end if;
+end;
+$$;
+
+drop function if exists public.admin_list_suspended_reviews();
+
+create or replace function public.admin_list_suspended_reviews()
+returns table (
+  review_table text,
+  review_id uuid,
+  user_id uuid,
+  username text,
+  content_type text,
+  content_id uuid,
+  content_label text,
+  score numeric,
+  review text,
+  suspended_at timestamptz,
+  suspension_note text
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null or not public.is_admin(auth.uid()) then
+    raise exception 'Admin rights required';
+  end if;
+
+  return query
+  select x.* from (
+    select
+      'ratings'::text,
+      r.id,
+      r.user_id,
+      coalesce(p.username, 'Utilisateur')::text,
+      'film'::text,
+      r.film_id,
+      coalesce(f.title, 'Film')::text,
+      r.score::numeric,
+      r.review,
+      r.suspended_at,
+      r.suspension_note
+    from public.ratings r
+    left join public.films f on f.id = r.film_id
+    left join public.profiles p on p.id = r.user_id
+    where r.suspended_at is not null
+
+    union all
+
+    select
+      'episode_ratings'::text,
+      er.id,
+      er.user_id,
+      coalesce(p.username, 'Utilisateur')::text,
+      'episode'::text,
+      er.episode_id,
+      concat_ws(' - ', s.title, concat('S', ss.season_number, 'E', ep.episode_number), ep.title)::text,
+      er.score::numeric,
+      er.review,
+      er.suspended_at,
+      er.suspension_note
+    from public.episode_ratings er
+    left join public.series_episodes ep on ep.id = er.episode_id
+    left join public.series_seasons ss on ss.id = ep.season_id
+    left join public.series s on s.id = ss.series_id
+    left join public.profiles p on p.id = er.user_id
+    where er.suspended_at is not null
+
+    union all
+
+    select
+      'season_user_ratings'::text,
+      sur.id,
+      sur.user_id,
+      coalesce(p.username, 'Utilisateur')::text,
+      'season'::text,
+      sur.season_id,
+      concat_ws(' - ', s.title, coalesce(ss.name, concat('Saison ', ss.season_number)))::text,
+      sur.manual_score::numeric,
+      sur.review,
+      sur.suspended_at,
+      sur.suspension_note
+    from public.season_user_ratings sur
+    left join public.series_seasons ss on ss.id = sur.season_id
+    left join public.series s on s.id = ss.series_id
+    left join public.profiles p on p.id = sur.user_id
+    where sur.suspended_at is not null
+
+    union all
+
+    select
+      'series_reviews'::text,
+      sr.id,
+      sr.user_id,
+      coalesce(p.username, 'Utilisateur')::text,
+      'series'::text,
+      sr.series_id,
+      coalesce(s.title, 'Serie')::text,
+      null::numeric,
+      sr.review,
+      sr.suspended_at,
+      sr.suspension_note
+    from public.series_reviews sr
+    left join public.series s on s.id = sr.series_id
+    left join public.profiles p on p.id = sr.user_id
+    where sr.suspended_at is not null
+  ) x
+  order by x.suspended_at desc;
+end;
+$$;
+
+grant execute on function public.admin_set_review_suspension(text, uuid, boolean, text) to authenticated;
+grant execute on function public.admin_list_suspended_reviews() to authenticated;
 
 create or replace function public.api_film_score(
   p_film_ref text,
@@ -2931,13 +3179,16 @@ as $$
     left join season_last_air_date sla
       on sla.season_id = sk.season_id
     where
-      sur.manual_score is not null
-      or coalesce(sur.adjustment, 0) <> 0
-      or char_length(btrim(coalesce(sur.review, ''))) > 0
-      or (
-        coalesce(sec.episode_count, 0) > 0
-        and ses.rated_episode_count = sec.episode_count
-        and ses.episode_average is not null
+      sur.suspended_at is null
+      and (
+        sur.manual_score is not null
+        or coalesce(sur.adjustment, 0) <> 0
+        or char_length(btrim(coalesce(sur.review, ''))) > 0
+        or (
+          coalesce(sec.episode_count, 0) > 0
+          and ses.rated_episode_count = sec.episode_count
+          and ses.episode_average is not null
+        )
       )
   ),
   film_activity as (
@@ -2962,6 +3213,7 @@ as $$
       on f.id = r.film_id
     left join public.profiles p
       on p.id = r.user_id
+    where r.suspended_at is null
   ),
   series_user_scores as (
     select
@@ -3020,6 +3272,7 @@ as $$
       and sus.user_id = sr.user_id
     left join public.profiles p
       on p.id = sr.user_id
+    where sr.suspended_at is null
   ),
   episode_activity as (
     select
@@ -3048,8 +3301,11 @@ as $$
     left join public.profiles p
       on p.id = er.user_id
     where
-      er.score is not null
-      or char_length(btrim(coalesce(er.review, ''))) > 0
+      er.suspended_at is null
+      and (
+        er.score is not null
+        or char_length(btrim(coalesce(er.review, ''))) > 0
+      )
   ),
   all_activity as (
     select * from film_activity

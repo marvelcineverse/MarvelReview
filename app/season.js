@@ -3,6 +3,7 @@ import {
   buildAdminReviewEditButtonMarkup,
   buildReviewAuthorMarkup,
   buildSpoilerCheckboxMarkup,
+  buildSuspendedReviewNoticeMarkup,
   escapeHTML,
   formatDate,
   formatScore,
@@ -12,7 +13,9 @@ import {
   getSeasonScoreBasisLabel,
   isQuarterStep,
   isReleasedOnOrBeforeToday,
+  isReviewSuspended,
   renderReviewParagraph,
+  REVIEW_SUSPENSION_COLUMNS,
   setMessage
 } from "./utils.js";
 import { getCurrentProfile, getSession, requireAuth } from "./auth.js";
@@ -337,7 +340,9 @@ function renderSeasonCard() {
 
   const episodeAverageById = new Map();
   for (const episode of sortedEpisodes) {
-    const ratings = state.episodeRatings.filter((rating) => rating.episode_id === episode.id);
+    const ratings = state.episodeRatings.filter(
+      (rating) => rating.episode_id === episode.id && !isReviewSuspended(rating)
+    );
     if (!ratings.length) {
       episodeAverageById.set(episode.id, null);
       continue;
@@ -551,7 +556,9 @@ function getSeasonReferenceDate() {
 
 function renderSeasonReviews(mediaByUserId = new Map()) {
   const listEl = document.querySelector("#season-reviews-list");
-  const rows = state.seasonUserRatings.filter((row) => row.review && row.review.trim());
+  const rows = state.seasonUserRatings.filter(
+    (row) => row.review && row.review.trim() && !isReviewSuspended(row)
+  );
 
   if (!rows.length) {
     listEl.innerHTML = "<p>Aucune critique pour cette saison.</p>";
@@ -595,6 +602,32 @@ function fillCurrentUserSeasonReview() {
   textarea.value = row?.review || "";
   if (spoilerInput) spoilerInput.checked = Boolean(row?.has_spoiler);
   deleteBtn.style.display = row?.review ? "inline-flex" : "none";
+}
+
+// Les avis suspendus ne sont renvoyés qu'à leur auteur : on lui explique pourquoi.
+function renderOwnSuspensionNotices() {
+  const noticeEl = document.querySelector("#season-suspension-notice");
+  if (!noticeEl) return;
+  if (!state.currentUserId) {
+    noticeEl.innerHTML = "";
+    return;
+  }
+
+  const episodeById = new Map(state.episodes.map((episode) => [episode.id, episode]));
+  const notices = [];
+  const seasonRow = state.seasonUserRatings.find(
+    (row) => row.user_id === state.currentUserId && isReviewSuspended(row)
+  );
+  if (seasonRow) {
+    notices.push(buildSuspendedReviewNoticeMarkup(seasonRow, { contentLabel: state.season?.name || "cette saison" }));
+  }
+  for (const rating of state.episodeRatings) {
+    if (rating.user_id !== state.currentUserId || !isReviewSuspended(rating)) continue;
+    const episode = episodeById.get(rating.episode_id);
+    const label = episode ? `l'épisode ${episode.episode_number} – ${episode.title || ""}` : "un épisode";
+    notices.push(buildSuspendedReviewNoticeMarkup(rating, { contentLabel: label }));
+  }
+  noticeEl.innerHTML = notices.join("");
 }
 
 function getCurrentSeasonUserRow() {
@@ -647,14 +680,14 @@ async function loadRatingsData() {
   const [episodeRatings, seasonUserRatings] = await Promise.all([
     fetchAllRowsByIn(
       "episode_ratings",
-      "id, episode_id, user_id, score, review, has_spoiler, created_at, profiles(username)",
+      `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username)`,
       "episode_id",
       episodeIds
     ),
     fetchPagedRows((from, to) =>
       supabase
         .from("season_user_ratings")
-        .select("id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, profiles(username, avatar_url)")
+        .select(`id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
         .eq("season_id", state.season.id)
         .order("id", { ascending: true })
         .range(from, to)
@@ -682,6 +715,7 @@ async function refreshAll() {
   applySeasonAvailability();
   renderSeasonCard();
   fillCurrentUserSeasonReview();
+  renderOwnSuspensionNotices();
   const userIds = [...new Set(state.seasonUserRatings.map((row) => row.user_id))];
   const mediaByUserId = await loadMembershipMapForUsers(userIds);
   renderSeasonReviews(mediaByUserId);

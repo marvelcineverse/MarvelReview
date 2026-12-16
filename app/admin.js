@@ -793,6 +793,113 @@ function bindAdminResetActions() {
   });
 }
 
+const SUSPENDED_REVIEW_CONTENT_LABELS = {
+  film: "Film",
+  episode: "Épisode",
+  season: "Saison",
+  series: "Série"
+};
+
+const SUSPENDED_REVIEW_PAGE_BY_TYPE = {
+  film: "film",
+  episode: "episode",
+  season: "season",
+  series: "series"
+};
+
+function renderSuspendedReviews(rows) {
+  const body = document.querySelector("#admin-suspended-reviews-body");
+  if (!body) return;
+
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="7">Aucun avis suspendu.</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = rows
+    .map((row) => {
+      const page = SUSPENDED_REVIEW_PAGE_BY_TYPE[row.content_type];
+      const contentLink = page && row.content_id
+        ? `<a href="/${page}.html?id=${escapeHTML(row.content_id)}" class="film-link">${escapeHTML(row.content_label || "-")}</a>`
+        : escapeHTML(row.content_label || "-");
+      const typeLabel = SUSPENDED_REVIEW_CONTENT_LABELS[row.content_type] || "";
+      const score = row.score === null || row.score === undefined
+        ? "-"
+        : String(Number(row.score)).replace(".", ",");
+      const suspendedAt = row.suspended_at
+        ? new Date(row.suspended_at).toLocaleDateString("fr-FR")
+        : "-";
+      const reviewText = String(row.review || "").trim();
+
+      return `
+        <tr>
+          <td><a href="/user.html?id=${escapeHTML(row.user_id || "")}" class="film-link">${escapeHTML(row.username || "-")}</a></td>
+          <td>${typeLabel ? `${escapeHTML(typeLabel)} – ` : ""}${contentLink}</td>
+          <td>${escapeHTML(score)}</td>
+          <td class="admin-suspended-review-text">${reviewText ? escapeHTML(reviewText) : "<em>(pas de critique)</em>"}</td>
+          <td class="admin-suspended-review-text">${escapeHTML(row.suspension_note || "-")}</td>
+          <td>${escapeHTML(suspendedAt)}</td>
+          <td>
+            <button
+              type="button"
+              class="ghost-button"
+              data-admin-unsuspend-table="${escapeHTML(row.review_table || "")}"
+              data-admin-unsuspend-id="${escapeHTML(row.review_id || "")}"
+            >
+              Lever la suspension
+            </button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function loadSuspendedReviews() {
+  const { data, error } = await supabase.rpc("admin_list_suspended_reviews");
+  if (error) {
+    setMessage(
+      "#admin-suspended-reviews-message",
+      `${error.message || "Chargement impossible."} (as-tu appliqué la dernière version de supabase/schema.sql ?)`,
+      true
+    );
+    renderSuspendedReviews([]);
+    return;
+  }
+  renderSuspendedReviews(data || []);
+}
+
+function bindSuspendedReviewsActions() {
+  document.querySelector("#admin-suspended-reviews-body")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-admin-unsuspend-id]");
+    if (!button) return;
+
+    const table = button.dataset.adminUnsuspendTable;
+    const id = button.dataset.adminUnsuspendId;
+    if (!table || !id) return;
+
+    const confirmed = window.confirm("Lever la suspension ? L'avis redeviendra visible par tous.");
+    if (!confirmed) return;
+
+    button.disabled = true;
+    try {
+      const { error } = await supabase.rpc("admin_set_review_suspension", {
+        p_table: table,
+        p_review_id: id,
+        p_suspended: false,
+        p_note: null
+      });
+      if (error) throw error;
+
+      setMessage("#admin-suspended-reviews-message", "Suspension levée : l'avis est de nouveau visible.");
+      await loadSuspendedReviews();
+    } catch (error) {
+      button.disabled = false;
+      setMessage("#admin-suspended-reviews-message", error.message || "Impossible de lever la suspension.", true);
+    }
+  });
+}
+
 function bindCreateMedia() {
   document.querySelector("#media-id")?.addEventListener("change", (event) => {
     fillMediaForm(event.target.value || "");
@@ -1664,6 +1771,8 @@ async function initAdminPage() {
     bindCreationTabs();
     await loadAdminUsers();
     bindAdminResetActions();
+    bindSuspendedReviewsActions();
+    await loadSuspendedReviews();
     bindSeriesForms();
     await refreshSeriesData();
   }

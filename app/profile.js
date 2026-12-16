@@ -4,6 +4,7 @@ import { createRankingFilterController } from "./personal-ranking.js";
 import { buildActivityBadgeMarkup, buildLastInteractionMarkup, fetchLastInteractionAt, getActivityStatus } from "./activity-status.js";
 import {
   buildDenseRankLabels,
+  buildSuspendedReviewNoticeMarkup,
   compressImageFile,
   escapeHTML,
   formatScore,
@@ -312,6 +313,67 @@ document.querySelector("#edit-password-button")?.addEventListener("click", () =>
   openModal("change-password-modal");
 });
 
+async function loadMySuspendedReviews(userId) {
+  const sectionEl = document.querySelector("#my-suspended-reviews-section");
+  const listEl = document.querySelector("#my-suspended-reviews-list");
+  if (!sectionEl || !listEl) return;
+
+  const queries = [
+    {
+      table: "ratings",
+      columns: "id, film_id, suspended_at, suspension_note, films(title)",
+      toItem: (row) => ({ label: row.films?.title || "un film", href: `/film.html?id=${row.film_id}` })
+    },
+    {
+      table: "episode_ratings",
+      columns: "id, episode_id, suspended_at, suspension_note, series_episodes(title, episode_number)",
+      toItem: (row) => ({
+        label: row.series_episodes
+          ? `l'épisode ${row.series_episodes.episode_number} – ${row.series_episodes.title || ""}`
+          : "un épisode",
+        href: `/episode.html?id=${row.episode_id}`
+      })
+    },
+    {
+      table: "season_user_ratings",
+      columns: "id, season_id, suspended_at, suspension_note, series_seasons(name, season_number)",
+      toItem: (row) => ({
+        label: row.series_seasons?.name || `la saison ${row.series_seasons?.season_number || ""}`.trim(),
+        href: `/season.html?id=${row.season_id}`
+      })
+    },
+    {
+      table: "series_reviews",
+      columns: "id, series_id, suspended_at, suspension_note, series(title)",
+      toItem: (row) => ({ label: row.series?.title || "une série", href: `/series.html?id=${row.series_id}` })
+    }
+  ];
+
+  const results = await Promise.all(
+    queries.map(async ({ table, columns, toItem }) => {
+      const { data, error } = await supabase
+        .from(table)
+        .select(columns)
+        .eq("user_id", userId)
+        .not("suspended_at", "is", null);
+      if (error) return [];
+      return (data || []).map((row) => ({ row, ...toItem(row) }));
+    })
+  );
+
+  const items = results.flat().sort(
+    (a, b) => new Date(b.row.suspended_at || 0).getTime() - new Date(a.row.suspended_at || 0).getTime()
+  );
+
+  sectionEl.hidden = !items.length;
+  listEl.innerHTML = items
+    .map((item) => `
+      ${buildSuspendedReviewNoticeMarkup(item.row, { contentLabel: item.label })}
+      <p class="film-meta"><a href="${escapeHTML(item.href)}" class="film-link">Voir la page</a></p>
+    `)
+    .join("");
+}
+
 async function loadProfile() {
   const session = await requireAuth("/login.html");
   if (!session) return;
@@ -341,6 +403,7 @@ async function loadProfile() {
     }
 
     await Promise.all([
+      loadMySuspendedReviews(user.id).catch(() => {}),
       loadMemberships(user.id),
       loadPersonalRatings(user.id),
       renderActivitySummary(user.id, user.last_sign_in_at || null)
