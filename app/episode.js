@@ -243,7 +243,7 @@ async function loadEpisodePage() {
     fetchPagedRows((from, to) =>
       supabase
         .from("episode_ratings")
-        .select(`id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
+        .select(`id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`)
         .eq("episode_id", episode.id)
         .order("created_at", { ascending: false })
         .range(from, to)

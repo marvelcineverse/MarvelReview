@@ -1744,7 +1744,7 @@ async function loadRatingsData() {
     episodeIds.length
       ? fetchAllRowsByIn(
         "episode_ratings",
-        `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
+        `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`,
         "episode_id",
         episodeIds
       )
@@ -1752,7 +1752,7 @@ async function loadRatingsData() {
     seasonIds.length
       ? fetchAllRowsByIn(
         "season_user_ratings",
-        `id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
+        `id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`,
         "season_id",
         seasonIds
       )
@@ -1760,7 +1760,7 @@ async function loadRatingsData() {
     state.series?.id
       ? fetchAllRowsByEq(
         "series_reviews",
-        `id, series_id, user_id, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`,
+        `id, series_id, user_id, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`,
         "series_id",
         state.series.id,
         "created_at",

@@ -674,10 +674,10 @@ async function loadHomePage() {
       fetchAllRows("media_outlets", "id"),
       fetchAllRows("series_seasons", "id, series_id, name, season_number, start_date, end_date, poster_url"),
       fetchAllRows("series_episodes", "id, season_id, title, episode_number, air_date"),
-      fetchAllRows("episode_ratings", "id, user_id, episode_id, score, review, has_spoiler, created_at, updated_at, profiles(username, avatar_url)"),
-      fetchAllRows("season_user_ratings", "id, user_id, season_id, manual_score, adjustment, review, has_spoiler, created_at, updated_at, profiles(username, avatar_url)"),
-      fetchAllRows("series_reviews", "id, user_id, series_id, review, has_spoiler, created_at, updated_at, profiles(username, avatar_url)"),
-      fetchAllRows("ratings", "id, user_id, film_id, score, review, has_spoiler, created_at, updated_at, profiles(username, avatar_url)"),
+      fetchAllRows("episode_ratings", "id, user_id, episode_id, score, review, has_spoiler, created_at, updated_at, profiles!user_id(username, avatar_url)"),
+      fetchAllRows("season_user_ratings", "id, user_id, season_id, manual_score, adjustment, review, has_spoiler, created_at, updated_at, profiles!user_id(username, avatar_url)"),
+      fetchAllRows("series_reviews", "id, user_id, series_id, review, has_spoiler, created_at, updated_at, profiles!user_id(username, avatar_url)"),
+      fetchAllRows("ratings", "id, user_id, film_id, score, review, has_spoiler, created_at, updated_at, profiles!user_id(username, avatar_url)"),
       getSession().then((session) => (session ? getCurrentProfile() : null)).then((profile) => Boolean(profile?.is_admin))
     ]);
     state.isAdmin = isAdmin;

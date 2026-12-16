@@ -680,14 +680,14 @@ async function loadRatingsData() {
   const [episodeRatings, seasonUserRatings] = await Promise.all([
     fetchAllRowsByIn(
       "episode_ratings",
-      `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username)`,
+      `id, episode_id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username)`,
       "episode_id",
       episodeIds
     ),
     fetchPagedRows((from, to) =>
       supabase
         .from("season_user_ratings")
-        .select(`id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
+        .select(`id, season_id, user_id, manual_score, adjustment, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`)
         .eq("season_id", state.season.id)
         .order("id", { ascending: true })
         .range(from, to)

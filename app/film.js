@@ -325,7 +325,7 @@ async function loadFilmPage() {
     const allRatings = await fetchPagedRows((from, to) =>
       supabase
         .from("ratings")
-        .select(`id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles(username, avatar_url)`)
+        .select(`id, user_id, score, review, has_spoiler, created_at, ${REVIEW_SUSPENSION_COLUMNS}, profiles!user_id(username, avatar_url)`)
         .eq("film_id", filmId)
         .order("created_at", { ascending: false })
         .range(from, to)
