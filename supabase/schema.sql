@@ -107,7 +107,9 @@ create table if not exists public.ratings (
 alter table public.ratings add column if not exists has_spoiler boolean not null default false;
 alter table public.ratings add column if not exists suspended_at timestamptz;
 alter table public.ratings add column if not exists suspension_note text;
-alter table public.ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.ratings drop constraint if exists ratings_suspended_by_fkey;
 
 alter table public.ratings
   alter column score type numeric(4,2) using score::numeric;
@@ -823,7 +825,9 @@ create table if not exists public.episode_ratings (
 alter table public.episode_ratings add column if not exists has_spoiler boolean not null default false;
 alter table public.episode_ratings add column if not exists suspended_at timestamptz;
 alter table public.episode_ratings add column if not exists suspension_note text;
-alter table public.episode_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.episode_ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.episode_ratings drop constraint if exists episode_ratings_suspended_by_fkey;
 
 alter table public.episode_ratings
   alter column score type numeric(4,2) using score::numeric;
@@ -848,7 +852,9 @@ alter table public.season_user_ratings
   alter column manual_score type numeric(4,2) using manual_score::numeric;
 alter table public.season_user_ratings add column if not exists suspended_at timestamptz;
 alter table public.season_user_ratings add column if not exists suspension_note text;
-alter table public.season_user_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.season_user_ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.season_user_ratings drop constraint if exists season_user_ratings_suspended_by_fkey;
 alter table public.season_user_ratings
   alter column adjustment type numeric(4,2) using adjustment::numeric;
 
@@ -1173,7 +1179,9 @@ create table if not exists public.series_reviews (
 alter table public.series_reviews add column if not exists has_spoiler boolean not null default false;
 alter table public.series_reviews add column if not exists suspended_at timestamptz;
 alter table public.series_reviews add column if not exists suspension_note text;
-alter table public.series_reviews add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.series_reviews add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.series_reviews drop constraint if exists series_reviews_suspended_by_fkey;
 
 drop trigger if exists trg_series_reviews_updated_at on public.series_reviews;
 create trigger trg_series_reviews_updated_at

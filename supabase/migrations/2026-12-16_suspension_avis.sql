@@ -6,19 +6,27 @@ begin;
 -- 1) Colonnes de suspension
 alter table public.ratings add column if not exists suspended_at timestamptz;
 alter table public.ratings add column if not exists suspension_note text;
-alter table public.ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.ratings drop constraint if exists ratings_suspended_by_fkey;
 
 alter table public.episode_ratings add column if not exists suspended_at timestamptz;
 alter table public.episode_ratings add column if not exists suspension_note text;
-alter table public.episode_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.episode_ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.episode_ratings drop constraint if exists episode_ratings_suspended_by_fkey;
 
 alter table public.season_user_ratings add column if not exists suspended_at timestamptz;
 alter table public.season_user_ratings add column if not exists suspension_note text;
-alter table public.season_user_ratings add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.season_user_ratings add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.season_user_ratings drop constraint if exists season_user_ratings_suspended_by_fkey;
 
 alter table public.series_reviews add column if not exists suspended_at timestamptz;
 alter table public.series_reviews add column if not exists suspension_note text;
-alter table public.series_reviews add column if not exists suspended_by uuid references public.profiles(id) on delete set null;
+alter table public.series_reviews add column if not exists suspended_by uuid;
+-- Pas de cle etrangere vers profiles : elle rendrait ambigu l'embed profiles(...) cote Supabase.
+alter table public.series_reviews drop constraint if exists series_reviews_suspended_by_fkey;
 
 -- 2) Lecture : un avis suspendu n'est plus visible que par son auteur
 drop policy if exists "ratings_public_read" on public.ratings;
